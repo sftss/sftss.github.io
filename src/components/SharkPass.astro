@@ -28,6 +28,7 @@
 <script>
   import { onPage } from '../lib/lifecycle';
   import { OceanEngine } from '../lib/ocean';
+  import { isLite } from '../lib/quality';
 
   const between = (min: number, max: number) => (min + Math.random() * (max - min)) * 1000;
 
@@ -53,7 +54,8 @@
     const pass = () => {
       // Mouvement réduit activé depuis le dernier passage : on saute celui-ci.
       if (matchMedia('(prefers-reduced-motion: reduce)').matches) return later(20, 20);
-      if (document.hidden) return later(20, 20);
+      // Le requin est ce qu'il y a de plus lourd à dessiner : machine lente, on le garde au fond.
+      if (document.hidden || isLite()) return later(20, 20);
       // Le canvas se place sur les 70 % bas de l'écran actuel, sans dépasser le bas de son support :
       // le bloc épinglé de l'accueil s'il est à l'écran, sinon la page.
       const pin = document.querySelector<HTMLElement>('[data-hero] .pin');

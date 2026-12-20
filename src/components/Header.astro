@@ -40,9 +40,17 @@ const items = [
     /* Transition à part : le header reste en place pendant le changement de page. */
     view-transition-name: site-header;
     border-bottom: 1px solid var(--color-border);
+    background: var(--color-bg);
     background: color-mix(in oklch, var(--color-bg) 82%, transparent);
     -webkit-backdrop-filter: blur(10px);
     backdrop-filter: blur(10px);
+  }
+
+  /* Machine lente : un flou recalculé à chaque image du canvas dessous coûte trop cher. */
+  :global(html[data-lite]) .site-header {
+    background: var(--color-bg);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 
   /* Progression de lecture, en CSS pur. Firefox ne gère pas encore scroll() : pas de barre. */

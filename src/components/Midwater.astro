@@ -20,6 +20,7 @@
 <script>
   import { onPage } from '../lib/lifecycle';
   import { Midwater } from '../lib/midwater';
+  import { watchQuality } from '../lib/quality';
 
   /** Résout une variable de thème (light-dark) en couleur calculée. */
   const resolve = (el: HTMLElement, name: string) => {
@@ -38,6 +39,8 @@
     const plankton = byId('experience');
     if (!canvas || !snow || !jellyFrom || !jellyTo || !plankton) return;
 
+    // Mesure la cadence une fois pour toute la session ; une machine lente passe en mode léger.
+    watchQuality();
     const water = new Midwater(canvas, { snow, jellyFrom, jellyTo, plankton });
     // Le récif occupe le bas de la page : le footer lui laisse de la place sous ses liens.
     document.documentElement.style.setProperty('--reef-room', '6rem');

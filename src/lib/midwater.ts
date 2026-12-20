@@ -10,6 +10,7 @@
  */
 
 import { Reef } from './reef';
+import { isLite, maxDpr, onLite } from './quality';
 
 export interface MidwaterAnchors {
   /** La neige apparaît en arrivant sur cet élément. */
@@ -118,6 +119,7 @@ export class Midwater {
   private disposed = false;
   private reduced = matchMedia('(prefers-reduced-motion: reduce)');
   private pageObserver: ResizeObserver;
+  private stopLite: () => void;
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -136,6 +138,8 @@ export class Midwater {
     addEventListener('pointercancel', this.onRelease, { passive: true });
     document.documentElement.addEventListener('pointerleave', this.onLeave);
     this.reduced.addEventListener('change', this.onMotion);
+    // Machine lente : moitié moins de particules et pas de double résolution.
+    this.stopLite = onLite(this.onResize);
     this.onResize();
     this.schedule();
   }
@@ -149,6 +153,7 @@ export class Midwater {
     this.disposed = true;
     cancelAnimationFrame(this.raf);
     this.pageObserver.disconnect();
+    this.stopLite();
     removeEventListener('resize', this.onResize);
     removeEventListener('scroll', this.onScroll);
     removeEventListener('pointermove', this.onPointer);
@@ -165,7 +170,8 @@ export class Midwater {
     const width = this.canvas.clientWidth;
     const height = this.canvas.clientHeight;
     if (width < 1 || height < 1) return;
-    const dpr = Math.min(devicePixelRatio || 1, 2);
+    // Des points flous : 1,5 suffit, et c'est 45 % de pixels en moins qu'en 2.
+    const dpr = maxDpr(1.5);
     const sx = this.width ? width / this.width : 1;
     const sy = this.height ? height / this.height : 1;
     this.width = width;
@@ -179,11 +185,16 @@ export class Midwater {
       f.x *= sx;
       f.y *= sy;
     }
-    const flakes = Math.round(Math.min(320, Math.max(90, (width * height) / 5000)));
+    const flakes = Math.round(Math.min(320, Math.max(90, (width * height) / 5000)) * this.density());
     while (this.flakes.length < flakes) this.flakes.push(this.flake(Math.random() * height));
     this.flakes.length = flakes;
     this.layout();
   };
+
+  /** Part de la population de particules conservée selon la machine. */
+  private density() {
+    return isLite() ? 0.5 : 1;
+  }
 
   /** Recalcule les zones en coordonnées de page et ajuste la population du plancton. */
   private layout() {
@@ -200,7 +211,7 @@ export class Midwater {
     // Le plancton garde sa place : seuls ceux qui tombent hors de la page s'en vont, et l'on
     // complète au hasard dans la zone si elle s'est agrandie.
     const span = this.pageBottom - this.planktonTop;
-    const motes = Math.round(Math.min(1400, Math.max(80, (this.width * span) / 2600)));
+    const motes = Math.round(Math.min(1400, Math.max(80, (this.width * span) / 2600)) * this.density());
     this.motes = this.motes.filter((m) => m.y <= this.pageBottom);
     if (this.motes.length > motes) this.motes.length = motes;
     while (this.motes.length < motes) this.motes.push(this.mote(this.planktonTop + Math.random() * span));

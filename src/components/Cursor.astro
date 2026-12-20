@@ -107,6 +107,7 @@
 </style>
 
 <script>
+  import { maxDpr } from '../lib/quality';
   import { rippleAt } from '../lib/wave';
 
   const root = document.querySelector<HTMLElement>('[data-cursor]');
@@ -144,7 +145,7 @@
     let trailY = NaN;
 
     const fit = () => {
-      const dpr = devicePixelRatio || 1;
+      const dpr = maxDpr(2);
       canvas.width = Math.round(innerWidth * dpr);
       canvas.height = Math.round(innerHeight * dpr);
       paint.setTransform(dpr, 0, 0, dpr, 0, 0);
