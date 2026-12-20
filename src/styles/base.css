@@ -138,6 +138,11 @@ a {
   animation: rays-sway 16s ease-in-out infinite alternate;
 }
 
+/* Machine lente : les rayons restent, sans le flou. */
+html[data-lite] .rays::before {
+  filter: none;
+}
+
 @keyframes rays-sway {
   from {
     transform: translateX(-3%) skewX(-5deg);

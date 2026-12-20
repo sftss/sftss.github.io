@@ -118,6 +118,7 @@ const cue = lang === 'fr' ? 'Défiler' : 'Scroll';
 
 <script>
   import { onPage } from '../lib/lifecycle';
+  import { maxDpr, onLite } from '../lib/quality';
 
   interface Particle {
     ch: string;
@@ -211,7 +212,7 @@ const cue = lang === 'fr' ? 'Défiler' : 'Scroll';
     const layout = () => {
       const style = getComputedStyle(pre);
       const size = parseFloat(style.fontSize);
-      const ratio = devicePixelRatio || 1;
+      const ratio = maxDpr(2);
       bleed = Math.round(pre.clientWidth * 0.5);
       canvas.style.setProperty('--bleed', `${bleed}px`);
       width = pre.clientWidth;
@@ -323,6 +324,10 @@ const cue = lang === 'fr' ? 'Défiler' : 'Scroll';
 
     layout();
     wake();
+    const stopLite = onLite(() => {
+      layout();
+      wake();
+    });
     const resizer = new ResizeObserver(() => {
       layout();
       wake();
@@ -364,6 +369,7 @@ const cue = lang === 'fr' ? 'Défiler' : 'Scroll';
       removeEventListener('scroll', onScroll);
       resizer.disconnect();
       themeWatcher.disconnect();
+      stopLite();
     };
   });
 </script>

@@ -1,5 +1,6 @@
 // Copied from ascii-sharks (https://github.com/stackedlol/ascii-sharks, commit a0074c1),
 // © 2026 drewdi, MIT licence: see LICENSE in this folder. Changes are marked "Adaptation:".
+import { maxDpr, onLite } from "../quality";
 import { AsciiRenderer, type RendererOptions } from "./renderer.ts";
 import type { Species } from "./species.ts";
 import { World, type Crossing, type SharkSpec } from "./world.ts";
@@ -41,6 +42,7 @@ export class OceanEngine {
   private canvas: HTMLCanvasElement;
   private options: OceanOptions;
   private avoidChecked = 0;
+  private stopLite: () => void;
 
   constructor(canvas: HTMLCanvasElement, sharks?: SharkSpec[], options: OceanOptions = {}) {
     this.canvas = canvas;
@@ -60,6 +62,8 @@ export class OceanEngine {
     this.intersectionObserver.observe(canvas);
 
     this.reducedMotion.addEventListener("change", this.onMotionPreference);
+    // Adaptation: a slow machine drops to one canvas pixel per CSS pixel.
+    this.stopLite = onLite(() => this.resize());
     if (options.interactive ?? true) {
       window.addEventListener("pointermove", this.onPointerMove, { passive: true });
       window.addEventListener("pointerdown", this.onPointerDown, { passive: true });
@@ -90,6 +94,7 @@ export class OceanEngine {
   destroy() {
     this.disposed = true;
     cancelAnimationFrame(this.raf);
+    this.stopLite();
     this.resizeObserver.disconnect();
     this.intersectionObserver.disconnect();
     this.reducedMotion.removeEventListener("change", this.onMotionPreference);
@@ -115,7 +120,7 @@ export class OceanEngine {
     const rect = this.canvas.getBoundingClientRect();
     if (rect.width < 1 || rect.height < 1) return;
     this.updateAvoid();
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = maxDpr(2);
     this.renderer.resize(rect.width, rect.height, dpr);
     this.world.resize(rect.width, rect.height, this.renderer.cellWidth, this.renderer.cellHeight);
     if (this.reducedMotion.matches) this.drawStill();

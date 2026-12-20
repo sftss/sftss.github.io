@@ -10,6 +10,7 @@
  */
 
 import { Reef } from './reef';
+import { isLite, maxDpr, onLite } from './quality';
 
 export interface MidwaterAnchors {
   /** La neige apparaît en arrivant sur cet élément. */
@@ -67,6 +68,13 @@ interface Jelly {
 
 const GLOW_RADIUS = 70;
 const GLOW_FADE = 1.3;
+/** Étincelles spontanées : probabilité par point et par seconde, et intensité tirée entre ces bornes. */
+const SPARK_RATE = 0.012;
+const SPARK_MIN = 0.35;
+const SPARK_MAX = 0.9;
+/** Éclosion : un groupe de points s'allume d'un coup, toutes les BURST_EVERY secondes (tirage dans l'intervalle). */
+const BURST_EVERY: [number, number] = [2, 6];
+const BURST_RADIUS = 90;
 const SNOW_PARALLAX = 0.35;
 /** Cloche de la méduse : une ligne par rangée, centrée. */
 const BELL = ['.-~~~-.', "/ '   ' \\", '( .   . )', "'~^~^~^~'"];
@@ -97,6 +105,8 @@ export class Midwater {
   private jellyTop = 0;
   private jellyBottom = 0;
   private planktonTop = 0;
+  /** Instant (en s) de la prochaine éclosion de plancton. */
+  private nextBurst = 0;
   private pageBottom = 0;
   private containerWidth = 0;
   private colors: MidwaterColors = { snow: '#9aa', jelly: '#c9b', glow: '#7ee', coral: ['#ee7', '#e97', '#e66', '#b9e', '#7c9', '#79e'] };
@@ -109,6 +119,7 @@ export class Midwater {
   private disposed = false;
   private reduced = matchMedia('(prefers-reduced-motion: reduce)');
   private pageObserver: ResizeObserver;
+  private stopLite: () => void;
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -127,6 +138,8 @@ export class Midwater {
     addEventListener('pointercancel', this.onRelease, { passive: true });
     document.documentElement.addEventListener('pointerleave', this.onLeave);
     this.reduced.addEventListener('change', this.onMotion);
+    // Machine lente : moitié moins de particules et pas de double résolution.
+    this.stopLite = onLite(this.onResize);
     this.onResize();
     this.schedule();
   }
@@ -140,6 +153,7 @@ export class Midwater {
     this.disposed = true;
     cancelAnimationFrame(this.raf);
     this.pageObserver.disconnect();
+    this.stopLite();
     removeEventListener('resize', this.onResize);
     removeEventListener('scroll', this.onScroll);
     removeEventListener('pointermove', this.onPointer);
@@ -156,7 +170,8 @@ export class Midwater {
     const width = this.canvas.clientWidth;
     const height = this.canvas.clientHeight;
     if (width < 1 || height < 1) return;
-    const dpr = Math.min(devicePixelRatio || 1, 2);
+    // Des points flous : 1,5 suffit, et c'est 45 % de pixels en moins qu'en 2.
+    const dpr = maxDpr(1.5);
     const sx = this.width ? width / this.width : 1;
     const sy = this.height ? height / this.height : 1;
     this.width = width;
@@ -170,11 +185,16 @@ export class Midwater {
       f.x *= sx;
       f.y *= sy;
     }
-    const flakes = Math.round(Math.min(320, Math.max(90, (width * height) / 5000)));
+    const flakes = Math.round(Math.min(320, Math.max(90, (width * height) / 5000)) * this.density());
     while (this.flakes.length < flakes) this.flakes.push(this.flake(Math.random() * height));
     this.flakes.length = flakes;
     this.layout();
   };
+
+  /** Part de la population de particules conservée selon la machine. */
+  private density() {
+    return isLite() ? 0.5 : 1;
+  }
 
   /** Recalcule les zones en coordonnées de page et ajuste la population du plancton. */
   private layout() {
@@ -191,7 +211,7 @@ export class Midwater {
     // Le plancton garde sa place : seuls ceux qui tombent hors de la page s'en vont, et l'on
     // complète au hasard dans la zone si elle s'est agrandie.
     const span = this.pageBottom - this.planktonTop;
-    const motes = Math.round(Math.min(1400, Math.max(80, (this.width * span) / 2600)));
+    const motes = Math.round(Math.min(1400, Math.max(80, (this.width * span) / 2600)) * this.density());
     this.motes = this.motes.filter((m) => m.y <= this.pageBottom);
     if (this.motes.length > motes) this.motes.length = motes;
     while (this.motes.length < motes) this.motes.push(this.mote(this.planktonTop + Math.random() * span));
@@ -330,8 +350,25 @@ export class Midwater {
         const d = Math.hypot(m.x - p.x, m.y - p.y);
         if (d < GLOW_RADIUS) m.glow = Math.max(m.glow, 0.75 * (1 - d / GLOW_RADIUS) ** 2);
       }
-      // Rarement, un point s'allume tout seul : l'essentiel de la lumière vient du curseur.
-      if (Math.random() < dt * 0.0025) m.glow = Math.max(m.glow, 0.6);
+      // Un point s'allume parfois tout seul, plus ou moins fort.
+      if (Math.random() < dt * SPARK_RATE) {
+        m.glow = Math.max(m.glow, SPARK_MIN + Math.random() * (SPARK_MAX - SPARK_MIN));
+      }
+    }
+
+    // De temps en temps, un groupe de points s'éclaire d'un coup, à un endroit tiré au hasard dans la vue.
+    if (t >= this.nextBurst) {
+      this.nextBurst = t + BURST_EVERY[0] + Math.random() * (BURST_EVERY[1] - BURST_EVERY[0]);
+      const bx = Math.random() * this.width;
+      const by = scrollY + Math.random() * H;
+      if (by > this.planktonTop) {
+        // Comme le plancton lui-même, les éclosions apparaissent progressivement sur les 700 premiers px.
+        const strength = (0.5 + Math.random() * 0.4) * (0.25 + 0.75 * smooth((by - this.planktonTop) / 700));
+        for (const m of this.motes) {
+          const d = Math.hypot(m.x - bx, m.y - by);
+          if (d < BURST_RADIUS) m.glow = Math.max(m.glow, strength * (1 - d / BURST_RADIUS));
+        }
+      }
     }
 
     const band = this.jellyBottom - this.jellyTop;
