@@ -3,13 +3,18 @@
  *  - neige marine : des particules qui descendent, en parallaxe avec le défilement ;
  *  - méduses ASCII : elles dérivent dans les marges des sections du milieu ;
  *  - coraux : un récif au bas de la page, qui ondule et dont les polypes s'allument au curseur ;
+ *  - fond marin : des algues et un coffre autour du récif ;
+ *  - bulles isolées dans les marges, à éclater, et baudroie dont la lumière suit la souris au fond ;
  *  - plancton bioluminescent : il apparaît progressivement à partir d'une section
  *    et s'allume au passage du curseur (ou d'un doigt), en laissant une traînée.
  * Les méduses et le plancton vivent en coordonnées de page : on passe devant en défilant.
  * En mouvement réduit, une image fixe redessinée au défilement.
  */
 
-import { Reef } from './reef';
+import { Angler } from './angler';
+import { Bubbles, type BubbleView } from './bubbles';
+import { CORAL, Reef } from './reef';
+import { CHEST_HALF, CHEST_U, Seabed } from './seabed';
 import { isLite, maxDpr, onLite } from './quality';
 
 export interface MidwaterAnchors {
@@ -26,6 +31,7 @@ export interface MidwaterColors {
   snow: string;
   jelly: string;
   glow: string;
+  bubble: string;
   /** Teintes des coraux, dans l'ordre de CORAL. */
   coral: string[];
 }
@@ -99,6 +105,9 @@ export class Midwater {
   private motes: Mote[] = [];
   private jellies: Jelly[] = [];
   private reef = new Reef();
+  private seabed = new Seabed();
+  private bubbles = new Bubbles();
+  private angler = new Angler();
   /** Durée de la dernière image, en secondes. */
   private dt = 0;
   private snowTop = 0;
@@ -109,10 +118,10 @@ export class Midwater {
   private nextBurst = 0;
   private pageBottom = 0;
   private containerWidth = 0;
-  private colors: MidwaterColors = { snow: '#9aa', jelly: '#c9b', glow: '#7ee', coral: ['#ee7', '#e97', '#e66', '#b9e', '#7c9', '#79e'] };
+  private colors: MidwaterColors = { snow: '#9aa', jelly: '#c9b', glow: '#7ee', bubble: '#7ce', coral: ['#ee7', '#e97', '#e66', '#b9e', '#7c9', '#79e'] };
   private font = 'ui-monospace, monospace';
   /** Position du pointeur à l'écran : la page défile dessous, on convertit à chaque image. */
-  private pointer: { x: number; y: number } | null = null;
+  private pointer: { x: number; y: number; mouse: boolean } | null = null;
   private raf = 0;
   private last = 0;
   private time = 0;
@@ -216,7 +225,8 @@ export class Midwater {
     if (this.motes.length > motes) this.motes.length = motes;
     while (this.motes.length < motes) this.motes.push(this.mote(this.planktonTop + Math.random() * span));
 
-    this.reef.resize(this.width);
+    this.reef.resize(this.width, { u: CHEST_U, half: CHEST_HALF });
+    this.seabed.resize(this.width);
 
     if (!this.jellies.length) {
       this.seedJellies();
@@ -371,6 +381,12 @@ export class Midwater {
       }
     }
 
+    this.bubbles.step(dt, this.view(), p);
+    this.seabed.step(dt, this.pageBottom - scrollY, this.pointer, (x, y) => this.bubbles.release(x, y + scrollY, 12));
+    // La baudroie n'apparaît que loin dans la zone du plancton.
+    const depth = smooth((scrollY + H / 2 - this.planktonTop) / 700);
+    this.angler.step(dt, this.pointer?.mouse ? this.pointer : null, depth, this.width, scrollY);
+
     const band = this.jellyBottom - this.jellyTop;
     for (const j of this.jellies) {
       j.phase += dt * 1.7;
@@ -396,6 +412,10 @@ export class Midwater {
     }
   }
 
+  private view(): BubbleView {
+    return { width: this.width, height: this.height, scroll: scrollY, margin: (this.width - this.containerWidth) / 2 };
+  }
+
   private draw() {
     const { ctx, width: W, height: H } = this;
     ctx.clearRect(0, 0, W, H);
@@ -418,7 +438,18 @@ export class Midwater {
 
     this.drawJellies();
     this.drawPlankton();
+    this.angler.draw(ctx, { time: this.time, font: this.font, body: this.colors.snow, glow: this.colors.glow });
     this.drawReef();
+    this.seabed.draw(ctx, {
+      base: this.pageBottom - scrollY,
+      viewHeight: H,
+      time: this.time,
+      font: this.font,
+      kelp: this.colors.coral[CORAL.green],
+      wood: this.colors.coral[CORAL.orange],
+      gold: this.colors.coral[CORAL.yellow],
+    });
+    this.bubbles.draw(ctx, this.view(), this.colors.bubble, this.font);
     ctx.globalAlpha = 1;
   }
 
@@ -512,7 +543,7 @@ export class Midwater {
   };
 
   private onPointer = (e: PointerEvent) => {
-    this.pointer = { x: e.clientX, y: e.clientY };
+    this.pointer = { x: e.clientX, y: e.clientY, mouse: e.pointerType === 'mouse' };
   };
 
   /** Un doigt levé ne laisse pas de lumière derrière lui ; la souris, si. */
