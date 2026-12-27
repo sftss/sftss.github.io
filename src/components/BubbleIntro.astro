@@ -1,0 +1,162 @@
+---
+// Plongée d'ouverture : un voile bleu nuit se lève avec un nuage de bulles et dévoile l'accueil.
+// Une fois par visite, à l'ouverture directe de l'accueil, jamais en mouvement réduit.
+// Le script est en ligne pour poser le voile avant le premier affichage ; sans JS, rien n'apparaît.
+---
+
+<canvas class="bubble-intro" aria-hidden="true" data-bubble-intro></canvas>
+
+<style>
+  .bubble-intro {
+    --veil: oklch(0.2 0.06 262);
+
+    display: none;
+    position: fixed;
+    inset: 0;
+    /* Au-dessus du header, sous le curseur personnalisé. */
+    z-index: 900;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    /* Bleu moyen, lisible sur le voile comme sur la page claire. */
+    color: oklch(0.7 0.14 240);
+    font-family: var(--font-mono);
+  }
+
+  .bubble-intro[data-on] {
+    display: block;
+  }
+</style>
+
+<script is:inline>
+  (function () {
+    var canvas = document.querySelector('[data-bubble-intro]');
+    if (!canvas) return;
+
+    // Document déjà chargé : on arrive par le routeur client, ce n'est pas une ouverture.
+    var play = document.readyState === 'loading' && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    try {
+      if (sessionStorage.getItem('bubbleIntro')) play = false;
+      sessionStorage.setItem('bubbleIntro', '1');
+    } catch (e) {}
+    var ctx = play && canvas.getContext('2d');
+    if (!ctx) return canvas.remove();
+
+    canvas.setAttribute('data-on', '');
+    var style = getComputedStyle(canvas);
+    var veil = style.getPropertyValue('--veil');
+    var color = style.color;
+    var font = style.fontFamily;
+
+    // Durées en secondes : les bulles entrent d'abord, puis le voile se lève avec elles.
+    var VEIL_START = 0.4;
+    var VEIL_TIME = 1.1;
+    var WAVE = 26;
+    var W = 0;
+    var H = 0;
+
+    function fit() {
+      var dpr = Math.min(devicePixelRatio || 1, 2);
+      W = innerWidth;
+      H = innerHeight;
+      canvas.width = Math.round(W * dpr);
+      canvas.height = Math.round(H * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+    }
+    fit();
+    addEventListener('resize', fit);
+
+    // Moins de bulles sur petit écran. Les grosses sont rares et montent plus vite.
+    var bubbles = [];
+    var count = Math.round(Math.min(420, Math.max(130, (W * H) / 3200)));
+    var end = 0;
+    for (var i = 0; i < count; i++) {
+      var big = Math.pow(Math.random(), 3);
+      var bubble = {
+        x: Math.random(),
+        size: 12 + big * 68,
+        start: Math.random() * 0.85,
+        time: 1.5 - big * 0.5 + Math.random() * 0.3,
+        sway: 6 + Math.random() * 16,
+        phase: Math.random() * 6.28,
+        alpha: 0.45 + Math.random() * 0.5,
+      };
+      bubble.glyph = bubble.size > 22 ? '' : bubble.size > 15 ? 'o' : Math.random() < 0.6 ? '°' : '·';
+      end = Math.max(end, bubble.start + bubble.time);
+      bubbles.push(bubble);
+    }
+
+    function drawVeil(t) {
+      var k = Math.max(0, (t - VEIL_START) / VEIL_TIME);
+      if (k >= 1) return;
+      var eased = k * k * (3 - 2 * k);
+      ctx.fillStyle = veil;
+      // Trois nappes décalées adoucissent le bord ondulé.
+      for (var layer = 0; layer < 3; layer++) {
+        var edge = H + WAVE * 2 - eased * (H + WAVE * 6) + layer * WAVE;
+        ctx.globalAlpha = [1, 0.55, 0.3][layer];
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        for (var x = 0; x <= W + 16; x += 16) {
+          ctx.lineTo(x, edge + Math.sin(x / 90 + t * 5 + layer) * WAVE * 0.6 + Math.sin(x / 37 - t * 4) * WAVE * 0.3);
+        }
+        ctx.lineTo(W + 16, 0);
+        ctx.fill();
+      }
+    }
+
+    function draw(t) {
+      ctx.clearRect(0, 0, W, H);
+      drawVeil(t);
+      ctx.fillStyle = ctx.strokeStyle = color;
+      ctx.lineCap = 'round';
+      for (var i = 0; i < bubbles.length; i++) {
+        var b = bubbles[i];
+        var k = (t - b.start) / b.time;
+        if (k <= 0 || k >= 1) continue;
+        ctx.globalAlpha = b.alpha * Math.min(1, (1 - k) * 4);
+        var x = b.x * W + Math.sin(t * 4 + b.phase) * b.sway;
+        var y = H + b.size - k * (H + b.size * 2);
+        if (b.glyph) {
+          ctx.font = b.size + 'px ' + font;
+          ctx.fillText(b.glyph, x, y);
+          continue;
+        }
+        // Un grand « O » se lirait comme un zéro : contour rond, intérieur à peine teinté, reflet.
+        var r = b.size / 2;
+        var alpha = ctx.globalAlpha;
+        ctx.lineWidth = Math.max(1.5, r * 0.08);
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.globalAlpha = alpha * 0.14;
+        ctx.fill();
+        ctx.globalAlpha = alpha;
+        ctx.beginPath();
+        ctx.arc(x, y, r * 0.68, Math.PI * 1.08, Math.PI * 1.42);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    var t = 0;
+    var last = 0;
+    function frame(now) {
+      // Pas borné : un chargement qui bloque la page ralentit l'effet au lieu de le sauter.
+      if (last) t += Math.min(0.05, (now - last) / 1000);
+      last = now;
+      if (t >= end || !canvas.isConnected) {
+        removeEventListener('resize', fit);
+        canvas.remove();
+        return;
+      }
+      draw(t);
+      requestAnimationFrame(frame);
+    }
+    // Première image posée tout de suite, pour que la page n'apparaisse pas avant le voile.
+    draw(0);
+    requestAnimationFrame(frame);
+  })();
+</script>
