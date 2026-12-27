@@ -51,6 +51,8 @@ const fr = {
   'embed.open': 'Ouvrir dans Power BI',
   'footer.mail': 'E-mail',
   'footer.back': 'Retour à l’accueil',
+
+  'footer.surface': '↑ Remonter à la surface',
 };
 
 const en: typeof fr = {
@@ -94,6 +96,8 @@ const en: typeof fr = {
   'embed.open': 'Open in Power BI',
   'footer.mail': 'Email',
   'footer.back': 'Back to home',
+
+  'footer.surface': '↑ Back to the surface',
 };
 
 const ui = { fr, en };

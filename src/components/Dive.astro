@@ -1,0 +1,147 @@
+---
+// Bulles par-dessus la page, sur tout le site :
+//  - on plonge dans une fiche projet derrière un court rideau, pendant que le routeur change de page ;
+//  - une bouffée accompagne le lien « Remonter à la surface » du footer.
+// Le canvas persiste d'une page à l'autre et n'est affiché que le temps de l'effet.
+---
+
+<canvas class="dive" aria-hidden="true" data-dive transition:persist="dive"></canvas>
+
+<style>
+  .dive {
+    --veil: oklch(0.2 0.06 262);
+
+    display: none;
+    position: fixed;
+    inset: 0;
+    /* Au-dessus du header, sous le curseur personnalisé. */
+    z-index: 900;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    color: oklch(0.7 0.14 240);
+    view-transition-name: dive;
+  }
+
+  .dive[data-on] {
+    display: block;
+  }
+
+  /* Le canvas continue de s'animer pendant la transition : pas de fondu avec son ancienne image. */
+  :global(::view-transition-old(dive)) {
+    display: none;
+  }
+
+  :global(::view-transition-new(dive)) {
+    animation: none;
+  }
+</style>
+
+<script>
+  import { Rush } from '../lib/bubbles';
+  import { isLite, maxDpr } from '../lib/quality';
+
+  const canvas = document.querySelector<HTMLCanvasElement>('[data-dive]');
+  const ctx = canvas?.getContext('2d');
+
+  if (canvas && ctx) {
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+    /** Durées (s) : le voile couvre l'ancienne page, puis découvre la nouvelle. */
+    const COVER = 0.26;
+    const UNCOVER = 0.42;
+    const WAVE = 18;
+
+    let raf = 0;
+    let last = 0;
+    let time = 0;
+    let rush: Rush | null = null;
+    /** Le voile : `cover` monte et reste en place, `uncover` se lève. */
+    let veil: { mode: 'cover' | 'uncover'; t: number; done?: () => void } | null = null;
+
+    const wave = (x: number, y: number) => y + Math.sin(x / 80 + time * 9) * WAVE;
+
+    const drawVeil = (W: number, H: number, dt: number) => {
+      if (!veil) return;
+      veil.t += dt;
+      const k = Math.min(1, veil.t / (veil.mode === 'cover' ? COVER : UNCOVER));
+      const edge = H + WAVE - k * k * (3 - 2 * k) * (H + WAVE * 2);
+      // En montant, il est plein sous le bord ; en se levant, plein au-dessus.
+      const far = veil.mode === 'cover' ? H + WAVE : -WAVE;
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = getComputedStyle(canvas).getPropertyValue('--veil');
+      ctx.beginPath();
+      ctx.moveTo(0, far);
+      for (let x = 0; x <= W + 16; x += 16) ctx.lineTo(x, wave(x, edge));
+      ctx.lineTo(W + 16, far);
+      ctx.fill();
+      if (k < 1) return;
+      veil.done?.();
+      veil.done = undefined;
+      if (veil.mode === 'uncover') veil = null;
+    };
+
+    const frame = (now: number) => {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      time += dt;
+      ctx.clearRect(0, 0, innerWidth, innerHeight);
+      drawVeil(innerWidth, innerHeight, dt);
+      ctx.fillStyle = ctx.strokeStyle = getComputedStyle(canvas).color;
+      ctx.lineCap = 'round';
+      if (rush && !rush.draw(ctx, innerWidth, innerHeight, time)) rush = null;
+      if (rush || veil) {
+        raf = requestAnimationFrame(frame);
+        return;
+      }
+      raf = 0;
+      canvas.removeAttribute('data-on');
+    };
+
+    const start = (count: number, duration: number) => {
+      const dpr = maxDpr(1.5);
+      canvas.width = Math.round(innerWidth * dpr);
+      canvas.height = Math.round(innerHeight * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      canvas.setAttribute('data-on', '');
+      // Moins de bulles sur petit écran ou sur une machine lente.
+      rush = new Rush(Math.round(count * Math.min(1, innerWidth / 1200 + 0.25) * (isLite() ? 0.5 : 1)), duration);
+      time = 0;
+      last = performance.now();
+      if (!raf) raf = requestAnimationFrame(frame);
+    };
+
+    const slug = (url: URL) => url.pathname.match(/\/projects\/([^/]+)/)?.[1];
+
+    document.addEventListener('astro:before-preparation', (event) => {
+      const to = slug(event.to);
+      // Changer de langue sur une fiche n'est pas une plongée.
+      if (!to || to === slug(event.from) || reduced.matches) return;
+      const load = event.loader;
+      event.loader = async () => {
+        // La page d'abord : si le réseau traîne, on ne reste pas devant un voile.
+        await load();
+        // Une autre navigation a pris le relais, ou l'onglet est caché (sans images, pas de fin).
+        if (event.defaultPrevented || event.signal.aborted || document.hidden) return;
+        start(110, 0.95);
+        await new Promise<void>((done) => {
+          veil = { mode: 'cover', t: 0, done };
+          // Filet de sécurité : la navigation n'attend jamais l'animation.
+          setTimeout(done, 700);
+        });
+      };
+    });
+
+    // `after-swap` lève le voile ; une navigation annulée entre-temps passe aussi par ici ou par page-load.
+    const lift = () => {
+      if (veil?.mode === 'cover') veil = { mode: 'uncover', t: 0 };
+    };
+    document.addEventListener('astro:after-swap', lift);
+    document.addEventListener('astro:page-load', lift);
+
+    // Le lien garde son comportement natif (défilement et focus) : on n'ajoute que les bulles.
+    document.addEventListener('click', (event) => {
+      if (reduced.matches || !(event.target as Element).closest?.('[data-surface]')) return;
+      start(90, 1.7);
+    });
+  }
+</script>

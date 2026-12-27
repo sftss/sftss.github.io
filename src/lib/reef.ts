@@ -152,16 +152,19 @@ const TOTAL_WEIGHT = SPECIES.reduce((sum, species) => sum + species.weight, 0);
 export class Reef {
   private colonies: Colony[] = [];
   private width = 0;
+  /** Nombre de colonies tirées, avant de dégager la place du coffre. */
+  private count = 0;
   /** Hauteur du plus grand corail : le récif n'est dessiné que s'il peut être à l'écran. */
   private height = 0;
   /** Des polypes sont allumés : à éteindre d'un coup quand le récif quitte l'écran. */
   private lit = false;
 
   /** Une colonie tous les ~45 px : le récif n'est retiré au sort que si leur nombre change. */
-  resize(width: number) {
+  resize(width: number, gap?: { u: number; half: number }) {
     this.width = width;
     const count = Math.max(8, Math.round(width / 45));
-    if (this.colonies.length === count) return;
+    if (this.count === count) return;
+    this.count = count;
     this.colonies = Array.from({ length: count }, (_, i) => {
       let roll = Math.random() * TOTAL_WEIGHT;
       const species = SPECIES.find((sp) => (roll -= sp.weight) < 0) ?? SPECIES[0];
@@ -178,6 +181,10 @@ export class Reef {
         glow: new Float32Array(shape.polyps.length),
       };
     });
+    if (gap) {
+      // Une colonie déborde de son pied : on dégage aussi sa demi-largeur.
+      this.colonies = this.colonies.filter((c) => Math.abs(c.u - gap.u) * width > gap.half + (c.back ? 20 : 35));
+    }
     // L'arrière d'abord, l'avant par-dessus.
     this.colonies.sort((a, b) => Number(b.back) - Number(a.back));
     this.height = Math.max(...this.colonies.map((c) => c.shape.height * c.scale)) + 20;
